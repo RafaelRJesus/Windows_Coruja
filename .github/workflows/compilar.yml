@@ -1,5 +1,6 @@
 # Compila a Coruja no Windows a cada envio e gera o Coruja.exe.
-# Ao criar uma tag v* (ex.: v1.0.0), publica o .exe na página de Releases.
+# Publica o .exe na página de Releases quando a <Version> do Coruja.csproj muda
+# (ou ao criar uma tag v* à mão).
 name: Compilar
 
 on:
@@ -40,9 +41,25 @@ jobs:
           name: Coruja
           path: out/Coruja.exe
 
+      - name: Ler a versão do projeto
+        id: versao
+        shell: pwsh
+        run: |
+          $v = ([xml](Get-Content src/Coruja/Coruja.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+          git fetch --tags --quiet
+          $nova = if (git tag -l "v$v") { 'false' } else { 'true' }
+          "tag=v$v" >> $env:GITHUB_OUTPUT
+          "nova=$nova" >> $env:GITHUB_OUTPUT
+          Write-Host "Versão v$v (nova: $nova)"
+
       - name: Publicar a versão
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: >
+          github.event_name == 'push' &&
+          (startsWith(github.ref, 'refs/tags/v') ||
+           (github.ref == 'refs/heads/main' && steps.versao.outputs.nova == 'true'))
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || steps.versao.outputs.tag }}
+          target_commitish: ${{ github.sha }}
           files: out/Coruja.exe
           generate_release_notes: true
