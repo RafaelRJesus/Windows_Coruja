@@ -25,6 +25,7 @@ namespace Coruja
         private double _lastFrame;
         private int _fps;
         private DateTime? _deadline;
+        private double? _walkX;
 
         public Settings Settings { get; } = new();
         public Animator Animator { get; }
@@ -170,19 +171,38 @@ namespace Coruja
             Settings.Save();
         }
 
-        /// <summary>Passeio: move a janela de lado sem sair da área de trabalho.</summary>
+        /// <summary>
+        /// Passeio: move a janela de lado sem sair da área de trabalho do monitor onde a coruja está.
+        /// A posição exata fica guardada em _walkX porque cada passo é menor que 1 pixel e o
+        /// Windows arredonda a posição da janela; sem isso, ela andaria sem sair do lugar.
+        /// </summary>
         private bool MoveWindow(double dx)
         {
-            var area = SystemParameters.WorkArea;
-            double wanted = _window.Left + dx;
-            double x = Math.Max(area.Left, Math.Min(wanted, area.Right - _window.ActualWidth));
+            var area = CurrentWorkArea();
+            if (_walkX is not { } x || Math.Abs(x - _window.Left) > 2) x = _window.Left;   // alguém moveu a janela
+            double wanted = x + dx;
+            x = Math.Max(area.Left, Math.Min(wanted, area.Right - _window.ActualWidth));
+            _walkX = x;
             _window.Left = x;
             if (Math.Abs(x - wanted) > 0.01)
             {
+                _walkX = null;
                 SavePosition();
                 return false;
             }
             return true;
+        }
+
+        /// <summary>Área de trabalho (sem a barra de tarefas) do monitor onde a coruja está, em unidades do WPF.</summary>
+        private Rect CurrentWorkArea()
+        {
+            var handle = new System.Windows.Interop.WindowInteropHelper(_window).Handle;
+            var source = PresentationSource.FromVisual(_window);
+            if (handle == IntPtr.Zero || source?.CompositionTarget == null) return SystemParameters.WorkArea;
+            var px = System.Windows.Forms.Screen.FromHandle(handle).WorkingArea;   // em pixels
+            var fromDevice = source.CompositionTarget.TransformFromDevice;
+            return new Rect(fromDevice.Transform(new Point(px.Left, px.Top)),
+                            fromDevice.Transform(new Point(px.Right, px.Bottom)));
         }
 
         private void SetOnTop(bool onTop)
