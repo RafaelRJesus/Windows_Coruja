@@ -41,6 +41,10 @@ namespace Coruja.Logic
         public int Sunrise { get; set; } = 6 * 60;
         public int Sunset { get; set; } = 18 * 60 + 30;
         public bool AlwaysOnTop { get; set; } = true;
+        public bool ReactToMouse { get; set; } = true;     // susto, cócegas e tontura
+        public bool NoticeAway { get; set; } = true;       // cochila quando você sai e comemora quando volta
+        public bool WaterOn { get; set; } = true;          // lembrete de água
+        public int WaterMinutes { get; set; } = 60;        // de quanto em quanto tempo de atividade
         public double? Left { get; set; }
         public double? Top { get; set; }
         public Dictionary<string, string> Played { get; set; } = new();
