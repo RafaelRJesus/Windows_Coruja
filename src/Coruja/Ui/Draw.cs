@@ -142,6 +142,9 @@ namespace Coruja.Ui
         /// <summary>Orelha esquerda (sem brinco): animações.</summary>
         public static Rect LeftEarArea(Rect r) => new Geo(r).R(0.16, 0.76, 0.28, 0.19);
 
+        /// <summary>Cabeça, entre as orelhas: cafuné.</summary>
+        public static Rect HeadArea(Rect r) => new Geo(r).R(0.42, 0.74, 0.16, 0.14);
+
         /// <summary>Barriga: carinho.</summary>
         public static Rect BellyArea(Rect r) => new Geo(r).R(0.32, 0.10, 0.36, 0.30);
 
@@ -158,6 +161,9 @@ namespace Coruja.Ui
             // asas
             Wing(dc, g, left: true, lift: pose.Wing);
             Wing(dc, g, left: false, lift: pose.Wing);
+
+            // penas arrepiadas (susto): pontinhas saindo do contorno do corpo
+            if (pose.Fluff > 0.02) Fluff(dc, g, pose.Fluff);
 
             // corpo, barriga e penas
             Paint.Oval(dc, g.R(0.18, 0.07, 0.64, 0.80), Paint.Body);
@@ -185,6 +191,18 @@ namespace Coruja.Ui
 
             Beak(dc, g, pose.BeakOpen);
             Earring(dc, g, gem);
+        }
+
+        private static void Fluff(DrawingContext dc, Geo g, double amount)
+        {
+            // contorno do corpo: centro (0.5, 0.47), raios (0.32, 0.40), em unidades da coruja
+            for (int i = 0; i < 11; i++)
+            {
+                double a = (-25 + i * 23) * Math.PI / 180;   // de -25° a 205°: laterais e topo
+                Point At(double ang, double grow) =>
+                    g.P(0.5 + 0.32 * grow * Math.Cos(ang), 0.47 + 0.40 * grow * Math.Sin(ang));
+                dc.DrawGeometry(Paint.Dark, null, Paint.Polygon(At(a - 0.09, 0.97), At(a, 1 + 0.16 * amount), At(a + 0.09, 0.97)));
+            }
         }
 
         private static void Wing(DrawingContext dc, Geo g, bool left, double lift)
@@ -230,15 +248,29 @@ namespace Coruja.Ui
                 return;
             }
 
-            // olho aberto (íris e pupila maiores na carinha de filhote)
+            // olho aberto (íris e pupila maiores na carinha de filhote, menores no susto)
+            if (pose.Wide > 0.01)
+            {
+                inner.Inflate(0.025 * g.S * pose.Wide, 0.025 * g.S * pose.Wide);
+                w = inner.Width;
+                h = inner.Height;
+            }
             Paint.Oval(dc, inner, Paint.White);
-            double ins = 0.18 - pose.Puppy * 0.07;
+
+            // tontura: espiral girando no lugar da íris
+            if (pose.Dizzy > 0.5)
+            {
+                DizzyEye(dc, inner, g, pose.Spin);
+                return;
+            }
+
+            double ins = 0.18 - pose.Puppy * 0.07 + pose.Wide * 0.10;
             double shift = w * 0.11;
             var iris = new Rect(inner.X + w * ins + pose.Look.X * shift, inner.Y + h * ins - pose.Look.Y * shift,
                                 w * (1 - 2 * ins), h * (1 - 2 * ins));
             Paint.Oval(dc, iris, Paint.Iris);
 
-            double pin = 0.25 - pose.Puppy * 0.13;
+            double pin = 0.25 - pose.Puppy * 0.13 + pose.Wide * 0.08;
             var pupil = new Rect(iris.X + iris.Width * pin, iris.Y + iris.Height * pin,
                                  iris.Width * (1 - 2 * pin), iris.Height * (1 - 2 * pin));
             Paint.Oval(dc, pupil, Paint.Black);
@@ -262,6 +294,26 @@ namespace Coruja.Ui
                             new Point(inner.Right, inner.Y + lidH));
                 dc.Pop();
             }
+        }
+
+        private static void DizzyEye(DrawingContext dc, Rect inner, Geo g, double spin)
+        {
+            var c = new Point(inner.X + inner.Width / 2, inner.Y + inner.Height / 2);
+            double maxR = inner.Width * 0.38;
+            var geo = new StreamGeometry();
+            using (var ctx = geo.Open())
+            {
+                for (int i = 0; i <= 48; i++)
+                {
+                    double t = i / 48.0;
+                    double ang = spin + t * 4 * Math.PI;   // duas voltas
+                    var pt = new Point(c.X + Math.Cos(ang) * maxR * t, c.Y + Math.Sin(ang) * maxR * t);
+                    if (i == 0) ctx.BeginFigure(pt, false, false);
+                    else ctx.LineTo(pt, true, true);
+                }
+            }
+            geo.Freeze();
+            dc.DrawGeometry(null, Paint.Stroke(Paint.Dark, 0.016 * g.S), geo);
         }
 
         private static void Beak(DrawingContext dc, Geo g, double open)
@@ -331,6 +383,17 @@ namespace Coruja.Ui
                 case ParticleKind.Crumb:
                     dc.DrawEllipse(Paint.Rgb(0.85, 0.65, 0.35), null, c, s / 2, s / 2);
                     break;
+                case ParticleKind.Exclaim:
+                    Text(dc, "!", c, s, Paint.Rgb(1, 0.55, 0.1), pixelsPerDip);
+                    break;
+                case ParticleKind.Drop:
+                {
+                    var blue = Paint.Rgb(0.35, 0.65, 1);
+                    dc.DrawEllipse(blue, null, new Point(c.X, c.Y + s * 0.15), s * 0.35, s * 0.35);
+                    dc.DrawGeometry(blue, null, Paint.Polygon(
+                        new Point(c.X - s * 0.3, c.Y + s * 0.05), new Point(c.X, c.Y - s * 0.5), new Point(c.X + s * 0.3, c.Y + s * 0.05)));
+                    break;
+                }
                 case ParticleKind.Confetti:
                     dc.DrawRectangle(Paint.Hsv(pt.Hue, 0.7, 1), null, new Rect(c.X, c.Y - s / 2, s, s / 2));
                     break;
@@ -367,6 +430,20 @@ namespace Coruja.Ui
             return Paint.Polygon(
                 new Point(c.X, c.Y - r), new Point(c.X + k, c.Y - k), new Point(c.X + r, c.Y), new Point(c.X + k, c.Y + k),
                 new Point(c.X, c.Y + r), new Point(c.X - k, c.Y + k), new Point(c.X - r, c.Y), new Point(c.X - k, c.Y - k));
+        }
+
+        /// <summary>Três estrelinhas girando em volta da cabeça (tontura).</summary>
+        public static void DrawDizzyStars(DrawingContext dc, Geo g, double amount, double angle)
+        {
+            if (amount <= 0.01) return;
+            dc.PushOpacity(amount);
+            for (int i = 0; i < 3; i++)
+            {
+                double a = angle + i * 2 * Math.PI / 3;
+                var c = g.P(0.5 + 0.30 * Math.Cos(a), 0.95 + 0.06 * Math.Sin(a));
+                dc.DrawGeometry(Paint.Rgb(1, 0.85, 0.2), null, Star(c, 0.09 * g.S));
+            }
+            dc.Pop();
         }
 
         /// <summary>Sol do lado esquerdo da coruja: 0 = no horizonte, 1 = alto.</summary>
@@ -449,6 +526,17 @@ namespace Coruja.Ui
                     foreach (var (x, y) in new[] { (0.80, 0.33), (0.85, 0.28), (0.79, 0.26) })
                         Paint.Oval(dc, g.R(x, y, 0.02, 0.02), Paint.Rgb(0.35, 0.20, 0.10));
                     dc.Pop();
+                    break;
+                }
+                case Logic.Prop.Water:
+                {
+                    // copinho na asa esquerda; ao beber (phase 0→1) sobe até o bico
+                    var glass = g.R(0.12 + 0.26 * phase, 0.22 + 0.12 * phase, 0.12, 0.16);
+                    dc.DrawRoundedRectangle(Paint.Rgb(0.85, 0.95, 1, 0.75), null, glass, 0.015 * g.S, 0.015 * g.S);
+                    double level = glass.Height * (0.6 - 0.35 * phase);   // a água baixa enquanto ela bebe
+                    dc.DrawRectangle(Paint.Rgb(0.35, 0.65, 1, 0.9), null,
+                        new Rect(glass.X + 0.01 * g.S, glass.Bottom - level - 0.01 * g.S, glass.Width - 0.02 * g.S, level));
+                    dc.DrawRoundedRectangle(null, new Pen(Paint.Rgb(1, 1, 1, 0.9), 0.008 * g.S), glass, 0.015 * g.S, 0.015 * g.S);
                     break;
                 }
                 case Logic.Prop.PartyHat:
