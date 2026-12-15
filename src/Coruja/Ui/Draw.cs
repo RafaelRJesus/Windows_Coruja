@@ -394,6 +394,15 @@ namespace Coruja.Ui
                         new Point(c.X - s * 0.3, c.Y + s * 0.05), new Point(c.X, c.Y - s * 0.5), new Point(c.X + s * 0.3, c.Y + s * 0.05)));
                     break;
                 }
+                case ParticleKind.Arrow:
+                {
+                    // setinha para cima: "levanta!"
+                    var green = Paint.Rgb(0.30, 0.80, 0.50);
+                    dc.DrawRectangle(green, null, new Rect(c.X - s * 0.12, c.Y - s * 0.05, s * 0.24, s * 0.5));
+                    dc.DrawGeometry(green, null, Paint.Polygon(
+                        new Point(c.X - s * 0.35, c.Y), new Point(c.X, c.Y - s * 0.45), new Point(c.X + s * 0.35, c.Y)));
+                    break;
+                }
                 case ParticleKind.Confetti:
                     dc.DrawRectangle(Paint.Hsv(pt.Hue, 0.7, 1), null, new Rect(c.X, c.Y - s / 2, s, s / 2));
                     break;
@@ -430,6 +439,78 @@ namespace Coruja.Ui
             return Paint.Polygon(
                 new Point(c.X, c.Y - r), new Point(c.X + k, c.Y - k), new Point(c.X + r, c.Y), new Point(c.X + k, c.Y + k),
                 new Point(c.X, c.Y + r), new Point(c.X - k, c.Y + k), new Point(c.X - r, c.Y), new Point(c.X - k, c.Y - k));
+        }
+
+        /// <summary>Presente que ela está usando (desenhado por cima da coruja, acompanhando os movimentos).</summary>
+        public static void DrawAccessory(DrawingContext dc, Accessory accessory, Geo g)
+        {
+            switch (accessory)
+            {
+                case Accessory.Bow:   // laço na base da orelha esquerda
+                {
+                    var pink = Paint.Rgb(0.98, 0.42, 0.58);
+                    dc.DrawGeometry(pink, null, Paint.Polygon(g.P(0.36, 0.84), g.P(0.27, 0.90), g.P(0.27, 0.78)));
+                    dc.DrawGeometry(pink, null, Paint.Polygon(g.P(0.36, 0.84), g.P(0.45, 0.90), g.P(0.45, 0.78)));
+                    dc.DrawEllipse(Paint.Rgb(0.88, 0.28, 0.45), null, g.P(0.36, 0.84), 0.028 * g.S, 0.028 * g.S);
+                    break;
+                }
+                case Accessory.Scarf:   // cachecol listrado com uma ponta caindo
+                {
+                    var red = Paint.Rgb(0.85, 0.25, 0.25);
+                    var band = new StreamGeometry();
+                    using (var ctx = band.Open())
+                    {
+                        ctx.BeginFigure(g.P(0.24, 0.35), true, true);
+                        ctx.QuadraticBezierTo(g.P(0.50, 0.30), g.P(0.76, 0.35), true, false);
+                        ctx.LineTo(g.P(0.76, 0.27), true, false);
+                        ctx.QuadraticBezierTo(g.P(0.50, 0.22), g.P(0.24, 0.27), true, false);
+                    }
+                    band.Freeze();
+                    dc.DrawGeometry(red, null, band);
+                    dc.DrawGeometry(red, null, Paint.Polygon(g.P(0.58, 0.29), g.P(0.67, 0.29), g.P(0.70, 0.10), g.P(0.61, 0.09)));
+                    var stripe = Paint.Stroke(Paint.Rgb(1, 0.92, 0.85), 0.012 * g.S);
+                    foreach (double x in new[] { 0.34, 0.44, 0.56, 0.66 })
+                        dc.DrawLine(stripe, g.P(x, 0.33), g.P(x, 0.26));
+                    dc.DrawLine(stripe, g.P(0.605, 0.15), g.P(0.69, 0.155));
+                    break;
+                }
+                case Accessory.Glasses:   // óculos redondos em volta dos olhos
+                {
+                    var frame = Paint.Stroke(Paint.Rgb(0.15, 0.12, 0.10), 0.018 * g.S);
+                    dc.DrawEllipse(Paint.Rgb(0.8, 0.9, 1, 0.12), frame, g.P(0.36, 0.60), 0.15 * g.S, 0.15 * g.S);
+                    dc.DrawEllipse(Paint.Rgb(0.8, 0.9, 1, 0.12), frame, g.P(0.64, 0.60), 0.15 * g.S, 0.15 * g.S);
+                    dc.DrawLine(frame, g.P(0.21, 0.64), g.P(0.15, 0.68));
+                    dc.DrawLine(frame, g.P(0.79, 0.64), g.P(0.85, 0.68));
+                    break;
+                }
+                case Accessory.Crown:   // coroa entre as orelhas
+                {
+                    dc.DrawGeometry(Paint.Gold, null, Paint.Polygon(
+                        g.P(0.39, 0.83), g.P(0.61, 0.83), g.P(0.62, 0.97), g.P(0.56, 0.90), g.P(0.50, 0.99),
+                        g.P(0.44, 0.90), g.P(0.38, 0.97)));
+                    dc.DrawEllipse(Paint.Rgb(0.85, 0.2, 0.35), null, g.P(0.50, 0.87), 0.02 * g.S, 0.02 * g.S);
+                    break;
+                }
+            }
+        }
+
+        /// <summary>Faixa na testa durante o foco (pomodoro).</summary>
+        public static void DrawHeadband(DrawingContext dc, Geo g)
+        {
+            var red = Paint.Rgb(0.88, 0.20, 0.20);
+            var band = new StreamGeometry();
+            using (var ctx = band.Open())
+            {
+                ctx.BeginFigure(g.P(0.26, 0.80), true, true);
+                ctx.QuadraticBezierTo(g.P(0.50, 0.85), g.P(0.74, 0.80), true, false);
+                ctx.LineTo(g.P(0.74, 0.75), true, false);
+                ctx.QuadraticBezierTo(g.P(0.50, 0.80), g.P(0.26, 0.75), true, false);
+            }
+            band.Freeze();
+            dc.DrawGeometry(red, null, band);
+            // pontas do nó caindo do lado direito
+            dc.DrawGeometry(red, null, Paint.Polygon(g.P(0.73, 0.79), g.P(0.86, 0.74), g.P(0.84, 0.70), g.P(0.73, 0.76)));
+            dc.DrawGeometry(red, null, Paint.Polygon(g.P(0.73, 0.78), g.P(0.83, 0.66), g.P(0.80, 0.64), g.P(0.72, 0.75)));
         }
 
         /// <summary>Três estrelinhas girando em volta da cabeça (tontura).</summary>

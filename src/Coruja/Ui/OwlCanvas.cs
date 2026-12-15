@@ -113,6 +113,8 @@ namespace Coruja.Ui
             transform.Children.Add(new RotateTransform(a.Tilt, ax, ay));
             dc.PushTransform(transform);
             OwlArt.Draw(dc, r, a.Pose, Gem);
+            EffectsArt.DrawAccessory(dc, a.Wearing, new Geo(r));
+            if (a.Focusing) EffectsArt.DrawHeadband(dc, new Geo(r));
             if (a.Prop == Prop.PartyHat) EffectsArt.DrawProp(dc, Prop.PartyHat, new Geo(r), a.PropPhase);
             dc.Pop();
 
@@ -179,8 +181,8 @@ namespace Coruja.Ui
                 return;
             }
             var r = OwlRect;
-            // pedindo água: qualquer clique nela faz beber junto
-            if (r.Contains(down) && _animator.WaterClick())
+            // pedindo água ou alongar: qualquer clique nela responde ("bebi" / "fiz!")
+            if (r.Contains(down) && (_animator.WaterClick() || _animator.StretchClick()))
             {
                 InvalidateVisual();
                 return;
