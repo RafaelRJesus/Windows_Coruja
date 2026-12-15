@@ -113,6 +113,57 @@ Check(s6.WaterClick() && s6.Activity == Activity.Drink, "clique na hora da água
 Run(s6, 3);
 Check(s6.Activity != Activity.Drink, "termina de beber");
 
+// Pacote 2: humor, amizade, levantar e alongar, foco
+settings.Data.WaterOn = false;   // para não misturar com o lembrete de água
+var m1 = new Animator(settings).Mood;
+Check(new Animator(settings).Mood == m1, $"humor do dia fica o mesmo ao reabrir ({m1.Title()})");
+
+settings.Data.Friendship = 8;
+settings.Data.Accessory = 0;
+var f = Fresh();
+f.Pet();
+Check(settings.Data.Friendship == 9, "carinho soma amizade");
+f.Pet();
+Check(settings.Data.Friendship == 9, "no máximo um ponto a cada 20 s");
+Run(f, 21);
+f.Pet();
+Check(settings.Data.Friendship == 10 && f.Wearing == Accessory.Bow, "10 pontos: ganha e veste o laço");
+Run(f, 2.5);
+Check(f.Activity == Activity.Celebrate, "comemora o presente depois do carinho");
+Check(Companion.Next(10) is { Item: Accessory.Scarf, Missing: 20 }, "próximo presente: cachecol em 20");
+
+settings.Data.StretchMinutes = 5;
+var st = Fresh();
+st.UserIdleSeconds = 0;
+for (int i = 0; i < 30 * 60 * 8 && st.Activity != Activity.Stretch; i++) st.Update(1.0 / 30);
+Check(st.Activity == Activity.Stretch, "lembra de levantar e alongar depois do tempo de atividade");
+Check(st.StretchClick() && !st.StretchClick(), "clique no alongar conta uma vez (\"fiz!\")");
+var st2 = Fresh();
+st2.UserIdleSeconds = 0; Run(st2, 4 * 60);
+st2.UserIdleSeconds = Animator.StretchResetSeconds; st2.Update(1.0 / 30);
+st2.UserIdleSeconds = 0; Run(st2, 2 * 60);
+Check(st2.Activity != Activity.Stretch, "sair por 5 min zera a contagem do alongar");
+
+settings.Data.StretchOn = false;
+var fo = Fresh();
+double sim = 0;
+var t0 = DateTime.Now;
+fo.Clock = () => t0.AddSeconds(sim);
+fo.StartFocus();
+bool calm = true;
+for (int i = 0; i < 30 * 60 * 24; i++)
+{
+    sim += 1.0 / 30; fo.Update(1.0 / 30);
+    if (fo.Activity != Activity.Idle) calm = false;
+}
+Check(fo.Focusing && calm, "durante o foco ela fica quietinha");
+for (int i = 0; i < 30 * 70 && fo.Activity != Activity.Celebrate; i++) { sim += 1.0 / 30; fo.Update(1.0 / 30); }
+Check(!fo.Focusing && fo.Activity == Activity.Celebrate && fo.BreakEnd != null, "fim do foco: comemora e começa a pausa");
+for (int i = 0; i < 30 * 4; i++) { sim += 1.0 / 30; fo.Update(1.0 / 30); }
+Check(fo.Activity == Activity.Nest, "na pausa ela descansa no ninho");
+for (int i = 0; i < 30 * 60 * 5 + 60; i++) { sim += 1.0 / 30; fo.Update(1.0 / 30); }
+Check(fo.BreakEnd == null && fo.Activity != Activity.Nest, "acaba a pausa e ela volta ao normal");
+
 File.Delete(path);
 Console.WriteLine(failures == 0 ? "Tudo certo." : $"{failures} verificação(ões) falharam.");
 return failures == 0 ? 0 : 1;
