@@ -189,13 +189,22 @@ namespace Coruja.Ui
             ("Descansar no ninho", Activity.Nest), ("Passear", Activity.Walking), ("Café", Activity.Coffee),
             ("Almoço", Activity.Lunch), ("Lanche", Activity.Snack), ("Festa de sexta", Activity.Party),
             ("Nascer do sol", Activity.Sunrise), ("Pôr do sol", Activity.Dusk),
+            ("Susto", Activity.Startle), ("Cafuné", Activity.HeadPat), ("Cócegas", Activity.Tickle),
+            ("Tontura", Activity.Dizzy), ("Cochilo", Activity.Doze), ("Você voltou", Activity.WelcomeBack),
+            ("Pedir água", Activity.Water),
         };
+
+        private static readonly int[] WaterChoices = { 30, 45, 60, 90 };
 
         private readonly CorujaApp _app;
         private readonly CheckBox _master = new() { Content = "Animações ligadas", Margin = new Thickness(0, 0, 0, 8) };
         private readonly CheckBox _walking = new() { Content = "Passear pela tela", Margin = new Thickness(0, 0, 0, 8) };
         private readonly CheckBox _attention = new() { Content = "Chamar atenção de vez em quando", Margin = new Thickness(0, 0, 0, 8) };
-        private readonly CheckBox _schedule = new() { Content = "Animações por horário (café, almoço, lanche, sol)", Margin = new Thickness(0, 0, 0, 10) };
+        private readonly CheckBox _schedule = new() { Content = "Animações por horário (café, almoço, lanche, sol)", Margin = new Thickness(0, 0, 0, 8) };
+        private readonly CheckBox _mouse = new() { Content = "Reagir ao mouse (susto, cócegas, tontura)", Margin = new Thickness(0, 0, 0, 8) };
+        private readonly CheckBox _away = new() { Content = "Cochilar quando eu sair e comemorar na volta", Margin = new Thickness(0, 0, 0, 8) };
+        private readonly CheckBox _water = new() { Content = "Lembrete de água", VerticalAlignment = VerticalAlignment.Center };
+        private readonly ComboBox _waterMinutes = Combo(WaterChoices.Select(m => $"a cada {m} min").ToArray());
         private readonly ComboBox _size = Combo(Enum.GetValues(typeof(OwlSize)).Cast<OwlSize>().Select(s => s.Title()).ToArray());
         private readonly ComboBox _play = Combo(new[] { "Ver uma animação agora…" }.Concat(Playable.Select(p => p.Name)).ToArray());
         private bool _loading;
@@ -204,12 +213,16 @@ namespace Coruja.Ui
         {
             _app = app;
             Title("Animações");
-            foreach (var box in new[] { _master, _walking, _attention, _schedule })
+            foreach (var box in new[] { _master, _walking, _attention, _schedule, _mouse, _away })
             {
                 Body.Children.Add(box);
                 box.Checked += (_, _) => OptionsChanged();
                 box.Unchecked += (_, _) => OptionsChanged();
             }
+            Row(_water, _waterMinutes);
+            _water.Checked += (_, _) => OptionsChanged();
+            _water.Unchecked += (_, _) => OptionsChanged();
+            _waterMinutes.SelectionChanged += (_, _) => OptionsChanged();
             Row("Tamanho", _size);
             _size.SelectionChanged += (_, _) => SizeChanged();
 
@@ -235,6 +248,11 @@ namespace Coruja.Ui
             _walking.IsChecked = d.WalkingOn;
             _attention.IsChecked = d.AttentionOn;
             _schedule.IsChecked = d.ScheduleOn;
+            _mouse.IsChecked = d.ReactToMouse;
+            _away.IsChecked = d.NoticeAway;
+            _water.IsChecked = d.WaterOn;
+            int wi = Array.IndexOf(WaterChoices, d.WaterMinutes);
+            _waterMinutes.SelectedIndex = wi >= 0 ? wi : 2;
             _size.SelectedIndex = (int)_app.Settings.Size;
             _play.SelectedIndex = 0;
             _loading = false;
@@ -244,7 +262,8 @@ namespace Coruja.Ui
         private void RefreshEnabled()
         {
             bool on = _master.IsChecked == true;
-            foreach (var c in new Control[] { _walking, _attention, _schedule, _play }) c.IsEnabled = on;
+            foreach (var c in new Control[] { _walking, _attention, _schedule, _mouse, _away, _water, _waterMinutes, _play })
+                c.IsEnabled = on;
         }
 
         private void OptionsChanged()
@@ -256,6 +275,10 @@ namespace Coruja.Ui
             d.WalkingOn = _walking.IsChecked == true;
             d.AttentionOn = _attention.IsChecked == true;
             d.ScheduleOn = _schedule.IsChecked == true;
+            d.ReactToMouse = _mouse.IsChecked == true;
+            d.NoticeAway = _away.IsChecked == true;
+            d.WaterOn = _water.IsChecked == true;
+            if (_waterMinutes.SelectedIndex >= 0) d.WaterMinutes = WaterChoices[_waterMinutes.SelectedIndex];
             _app.Settings.Save();
             RefreshEnabled();
             if (wasOn != d.AnimationsOn) _app.ApplyAnimationSettings();
