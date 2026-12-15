@@ -45,6 +45,12 @@ namespace Coruja.Logic
         public bool NoticeAway { get; set; } = true;       // cochila quando você sai e comemora quando volta
         public bool WaterOn { get; set; } = true;          // lembrete de água
         public int WaterMinutes { get; set; } = 60;        // de quanto em quanto tempo de atividade
+        public bool StretchOn { get; set; } = true;        // lembrete de levantar e alongar
+        public int StretchMinutes { get; set; } = 50;      // de quanto em quanto tempo de atividade
+        public int Friendship { get; set; }                // pontos de amizade (carinhos, água, foco...)
+        public int Accessory { get; set; }                 // presente que ela está usando (0 = nenhum)
+        public int Mood { get; set; }                      // humor do dia
+        public string MoodDay { get; set; } = "";          // dia em que o humor foi sorteado
         public double? Left { get; set; }
         public double? Top { get; set; }
         public Dictionary<string, string> Played { get; set; } = new();
