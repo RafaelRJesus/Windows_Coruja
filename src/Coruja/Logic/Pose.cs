@@ -25,12 +25,16 @@ namespace Coruja.Logic
         public double Wing;      // asas levantadas
         public double Step;      // passinho (-1..1)
         public double BeakOpen;  // bico aberto
+        public double Wide;      // olhos arregalados (susto)
+        public double Fluff;     // penas arrepiadas (susto)
+        public double Dizzy;     // olhos em espiral (tontura)
+        public double Spin;      // ângulo da espiral, em radianos
 
         public static Pose Awake => new();
         public static Pose Asleep => new() { Lid = 1 };
     }
 
-    public enum ParticleKind { Heart, Zzz, Note, Sparkle, Steam, Crumb, Confetti }
+    public enum ParticleKind { Heart, Zzz, Note, Sparkle, Steam, Crumb, Confetti, Exclaim, Drop }
 
     /// <summary>Pequenos efeitos que sobem e somem.</summary>
     public sealed class Particle
@@ -45,5 +49,5 @@ namespace Coruja.Logic
     }
 
     /// <summary>Objetos que aparecem nas animações.</summary>
-    public enum Prop { Mug, Bowl, Cookie, PartyHat }
+    public enum Prop { Mug, Bowl, Cookie, PartyHat, Water }
 }
