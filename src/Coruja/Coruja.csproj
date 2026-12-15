@@ -15,7 +15,7 @@
     <RootNamespace>Coruja</RootNamespace>
     <StartupObject>Coruja.Program</StartupObject>
     <ApplicationIcon>assets\coruja.ico</ApplicationIcon>
-    <Version>1.0.1</Version>
+    <Version>1.1.0</Version>
     <Product>Coruja</Product>
     <Description>Um amiguinho de mesa que mantém o computador acordado</Description>
     <Authors>Rafael Jesus</Authors>
