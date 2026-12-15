@@ -201,7 +201,7 @@ namespace Coruja.Ui
                 double a = (-25 + i * 23) * Math.PI / 180;   // de -25° a 205°: laterais e topo
                 Point At(double ang, double grow) =>
                     g.P(0.5 + 0.32 * grow * Math.Cos(ang), 0.47 + 0.40 * grow * Math.Sin(ang));
-                dc.DrawGeometry(Paint.Dark, null, Paint.Polygon(At(a - 0.09, 0.97), At(a, 1 + 0.16 * amount), At(a + 0.09, 0.97)));
+                dc.DrawGeometry(Paint.Dark, null, Paint.Polygon(At(a - 0.12, 0.95), At(a, 1 + 0.26 * amount), At(a + 0.12, 0.95)));
             }
         }
 
