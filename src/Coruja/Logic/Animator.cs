@@ -13,6 +13,9 @@ namespace Coruja.Logic
         Hoot, Flap, Yawn, LookAround, Hop,
         Nest,
         Coffee, Lunch, Snack, Party,
+        Startle, HeadPat, Tickle, Dizzy,          // reações a você
+        Doze, WelcomeBack,                        // você saiu / voltou
+        Water, Drink,                             // lembrete de água
     }
 
     /// <summary>Animação de horário: toca uma vez por dia, num minuto sorteado dentro da janela.</summary>
@@ -51,6 +54,8 @@ namespace Coruja.Logic
         public double PropPhase { get; private set; }
         public List<Particle> Particles { get; } = new();
         public Activity Activity { get; private set; } = Activity.Sleeping;
+        public double DizzyStars { get; private set; }   // estrelinhas girando (0..1)
+        public double StarAngle { get; private set; }
 
         // Entrada (preenchida pelo app)
         public bool Awake { get; set; }
@@ -58,6 +63,21 @@ namespace Coruja.Logic
         public bool Dragging { get; set; }
         public Func<double, bool>? MoveWindow { get; set; }   // false = bateu na borda
         public Func<bool>? CanWalk { get; set; }
+        public double CursorDistance { get; set; } = 99;   // distância do mouse até a coruja, em "corujas"
+        public double CursorSpeed { get; set; }            // velocidade do mouse, em "corujas" por segundo
+        public double UserIdleSeconds { get; set; }        // há quanto tempo você não mexe no computador
+
+        // Reações (ajustáveis depois dos testes)
+        public const double StartleSpeed = 18;      // corujas por segundo
+        public const double StartleDistance = 1.3;  // corujas
+        public const double AwaySeconds = 10 * 60;  // sem atividade para ela cochilar
+        private double _nextStartle, _nextTickle, _nextDizzy;
+        private readonly List<double> _clicks = new();
+        private readonly List<double> _bellyTurns = new();
+        private double _lastBellyX = double.NaN;
+        private int _bellyDir;
+        private bool _dozeFromAway;
+        private double _activeSeconds;   // tempo com você ativo, para o lembrete de água
 
         // Relógio interno
         private double _time;
@@ -96,6 +116,7 @@ namespace Coruja.Logic
                     Activity.Idle => Particles.Count == 0 ? 12 : 20,
                     Activity.Sleeping => 8,
                     Activity.Nest => 10,
+                    Activity.Doze => 8,
                     _ => 30,
                 };
             }
@@ -137,8 +158,68 @@ namespace Coruja.Logic
             else SpawnHeart();   // dormindo: só um coraçãozinho, sem acordar
         }
 
+        /// <summary>Cafuné: clique entre as orelhas.</summary>
+        public void HeadPat()
+        {
+            if (!Awake) SpawnHeart();
+            else if (Interruptible) Play(Activity.HeadPat);
+        }
+
+        /// <summary>Clique no corpo ou na barriga. Muitos cliques seguidos deixam a coruja tonta.</summary>
+        /// <returns>true se ela ficou tonta (o clique não deve fazer mais nada).</returns>
+        public bool RegisterClick()
+        {
+            _clicks.Add(_time);
+            _clicks.RemoveAll(c => _time - c > 1.5);
+            if (!Awake || !_settings.Data.ReactToMouse || _clicks.Count < 5 || _time < _nextDizzy) return false;
+            _clicks.Clear();
+            _nextDizzy = _time + 30;
+            Play(Activity.Dizzy);
+            return true;
+        }
+
+        /// <summary>Mouse passando sobre a barriga sem clicar (x de 0 a 1). Vai e volta = cócegas.</summary>
+        public void BellyHover(double x)
+        {
+            if (!Awake || !_settings.Data.ReactToMouse) return;
+            if (!double.IsNaN(_lastBellyX) && Math.Abs(x - _lastBellyX) > 0.02)
+            {
+                int dir = Math.Sign(x - _lastBellyX);
+                if (_bellyDir != 0 && dir != _bellyDir) _bellyTurns.Add(_time);
+                _bellyDir = dir;
+            }
+            _lastBellyX = x;
+            _bellyTurns.RemoveAll(tm => _time - tm > 1.5);
+            if (_bellyTurns.Count >= 3 && _time >= _nextTickle && Interruptible && Activity != Activity.Tickle)
+            {
+                _bellyTurns.Clear();
+                _nextTickle = _time + 10;
+                Play(Activity.Tickle);
+            }
+        }
+
+        public void BellyLeave()
+        {
+            _lastBellyX = double.NaN;
+            _bellyDir = 0;
+        }
+
+        /// <summary>Clique enquanto ela pede água: bebe junto. Devolve true se o clique foi usado.</summary>
+        public bool WaterClick()
+        {
+            if (Activity != Activity.Water) return false;
+            Play(Activity.Drink);
+            return true;
+        }
+
+        /// <summary>Animações que um carinho ou um susto podem interromper (as de horário, não).</summary>
+        private bool Interruptible => Activity is Activity.Idle or Activity.Hoot or Activity.Flap or Activity.LookAround
+            or Activity.Hop or Activity.Yawn or Activity.Nest or Activity.Puppy or Activity.Walking or Activity.Petted
+            or Activity.HeadPat or Activity.Tickle or Activity.Startle or Activity.Doze or Activity.WelcomeBack;
+
         public void Play(Activity a, double? duration = null)
         {
+            if (a == Activity.Doze && duration == null) _dozeFromAway = false;   // pelo menu: cochilo curto
             Activity = a;
             _started = _time;
             _fired.Clear();
@@ -160,6 +241,14 @@ namespace Coruja.Logic
                 Activity.Lunch => 9,
                 Activity.Snack => 8,
                 Activity.Party => 6,
+                Activity.Startle => 1.6,
+                Activity.HeadPat => 1.6,
+                Activity.Tickle => 1.8,
+                Activity.Dizzy => 3,
+                Activity.Doze => 6,
+                Activity.WelcomeBack => 2.2,
+                Activity.Water => 20,
+                Activity.Drink => 2.6,
                 _ => 0,
             };
             if (a == Activity.Walking)
@@ -204,14 +293,17 @@ namespace Coruja.Logic
         {
             _time += dt;
             CheckClock();
+            CheckInteractions(dt);
             if (Awake && Activity == Activity.Idle && _time >= _nextRandom) PickRandom();
 
+            var current = Activity;
             double t = _time - _started;
             double p = _duration > 0 ? Clamp01(t / _duration) : 0;
             double baseLid = _evening ? 0.3 : 0;
 
             var pose = new Pose { Lid = Awake ? baseLid : 1, Look = Awake ? MouseLook : Vec.Zero };
-            double offY = 0, tilt = 0;
+            double offX = 0, offY = 0, tilt = 0;
+            double stars = 0;
             double squash = 1 + 0.012 * Math.Sin(_time * 2.0);   // respiração
             (double, double)? sun = null;
             double nestTarget = Awake ? 0 : 1;
@@ -366,10 +458,88 @@ namespace Coruja.Logic
                     pose.Wing = 0.5 * Math.Abs(Math.Sin(p * 4 * Math.PI));
                     if (Every(0.12) && p < 0.8) SpawnConfetti();
                     break;
+
+                case Activity.Startle:   // susto: olhos arregalados, penas arrepiadas, pulinho e "!"
+                {
+                    double k = 1 - Smooth(0.5, 1, p);
+                    pose.Wide = k;
+                    pose.Fluff = k;
+                    pose.Lid = 0;
+                    if (p < 0.25) offY = 0.08 * Math.Sin(p / 0.25 * Math.PI);
+                    squash += 0.06 * Bump(p, 0, 0.25);
+                    if (Once("!", true)) Spawn(ParticleKind.Exclaim, 0.80, 0.95, 0, 0.15, 1.0, 0.18);
+                    break;
+                }
+
+                case Activity.HeadPat:   // cafuné: fecha os olhos e inclina a cabeça
+                    pose.Happy = true;
+                    tilt = 8 * Smooth(0, 0.2, p) * (1 - Smooth(0.8, 1, p));
+                    squash -= 0.05 * Bump(p, 0, 0.5);
+                    if (Once("h", p > 0.3)) SpawnHeart();
+                    break;
+
+                case Activity.Tickle:    // cócegas: se contorce rindo
+                {
+                    double fade = 1 - Smooth(0.8, 1, p);
+                    pose.Happy = true;
+                    tilt = 9 * Math.Sin(_time * 22) * fade;
+                    offY = 0.02 * Math.Abs(Math.Sin(_time * 22)) * fade;
+                    pose.Wing = 0.3 * Math.Abs(Math.Sin(_time * 11)) * fade;
+                    pose.BeakOpen = 0.5 * Math.Abs(Math.Sin(_time * 11)) * fade;
+                    if (Once("h", p > 0.5)) SpawnHeart();
+                    break;
+                }
+
+                case Activity.Dizzy:     // tontura: olhos em espiral, balança e estrelinhas
+                {
+                    double k = Smooth(0, 0.1, p) * (1 - Smooth(0.85, 1, p));
+                    pose.Dizzy = k;
+                    pose.Spin = _time * 8;
+                    tilt = 10 * k * Math.Sin(_time * 3);
+                    offX = 0.03 * k * Math.Sin(_time * 3);
+                    stars = k;
+                    break;
+                }
+
+                case Activity.Doze:      // você saiu: cochila sentada, a cabeça cai devagar
+                    pose.Lid = 0.88;
+                    tilt = 7 * Math.Sin(_time * 0.8);
+                    offY = -0.02;
+                    squash = 1 + 0.02 * Math.Sin(_time * 1.2);
+                    if (Every(3)) Spawn(ParticleKind.Zzz, 0.68, 0.80, 0.05, 0.08, 2.4, 0.07);
+                    if (_dozeFromAway ? UserIdleSeconds < 2 : p >= 1) Play(Activity.WelcomeBack);
+                    break;
+
+                case Activity.WelcomeBack:   // você voltou: acorda assustada e comemora
+                    pose.Wide = 1 - Smooth(0, 0.2, p);
+                    pose.Lid = 0;
+                    pose.Happy = p > 0.25;
+                    offY = 0.07 * Math.Abs(Math.Sin(Smooth(0.25, 1, p) * 2 * Math.PI));
+                    pose.Wing = 0.6 * Bump(p, 0.25, 0.9);
+                    if (Once("piu", p > 0.3)) Spawn(ParticleKind.Note, 0.62, 0.55, 0.14, 0.18, 1.6, 0.15);
+                    break;
+
+                case Activity.Water:     // lembrete: segura o copinho e pula pedindo atenção
+                    prop = Logic.Prop.Water;
+                    pose.Look = new Vec(0, 0.3);
+                    pose.Puppy = 0.4;
+                    if (t % 4 < 1.2) offY = 0.05 * Math.Abs(Math.Sin(t % 4 / 1.2 * 2 * Math.PI));
+                    if (Every(1.2)) Spawn(ParticleKind.Drop, 0.18, 0.50, 0, 0.10, 1.0, 0.05);
+                    // ignorou: pergunta de novo em 15 minutos
+                    if (p >= 1) _activeSeconds = Math.Max(0, Math.Max(5, _settings.Data.WaterMinutes) * 60 - 15 * 60);
+                    break;
+
+                case Activity.Drink:     // bebe junto
+                    prop = Logic.Prop.Water;
+                    propPhase = Smooth(0, 0.3, p) * (1 - Smooth(0.8, 1, p));
+                    pose.Lid = Math.Max(baseLid, 0.7 * propPhase);
+                    pose.Happy = p > 0.85;
+                    if (Once("h", p > 0.8)) SpawnHeart();
+                    break;
             }
 
             // piscadas (às vezes duplas)
-            if (Awake && !pose.Happy && pose.Lid < 0.9)
+            if (Awake && !pose.Happy && pose.Lid < 0.9 && pose.Wide < 0.3 && pose.Dizzy < 0.1)
             {
                 if (_time >= _nextBlink)
                 {
@@ -382,18 +552,54 @@ namespace Coruja.Logic
             // sendo arrastada: bate as asas
             if (Dragging) pose.Wing = Math.Max(pose.Wing, 0.4 + 0.4 * Math.Abs(Math.Sin(_time * 16)));
 
-            if (_duration > 0 && t >= _duration) Finish();
+            // só termina se a animação não trocou neste quadro (ex.: cochilo virou "você voltou")
+            if (Activity == current && _duration > 0 && t >= _duration) Finish();
 
             Nest += (nestTarget - Nest) * Math.Min(1, dt * 4);
             SunSpin += dt * 0.4;
             Pose = pose;
-            Offset = new Vec(0, offY);
+            Offset = new Vec(offX, offY);
+            DizzyStars = stars;
+            StarAngle = _time * 3;
             Tilt = tilt;
             Squash = squash;
             Sun = sun;
             Prop = prop;
             PropPhase = propPhase;
             UpdateParticles(dt);
+        }
+
+        // Reações a você (conferidas a cada quadro, são só comparações)
+
+        private void CheckInteractions(double dt)
+        {
+            if (!Awake) return;
+            var d = _settings.Data;
+
+            // lembrete de água: conta só o tempo em que você está mexendo no computador
+            if (UserIdleSeconds < 60) _activeSeconds += dt;
+            if (d.WaterOn && Activity == Activity.Idle && _activeSeconds >= Math.Max(5, d.WaterMinutes) * 60)
+            {
+                _activeSeconds = 0;
+                Play(Activity.Water);
+                return;
+            }
+
+            // você saiu: cochila (e comemora quando você voltar)
+            if (d.NoticeAway && UserIdleSeconds >= AwaySeconds && (Activity == Activity.Idle || Activity == Activity.Nest))
+            {
+                _dozeFromAway = true;
+                Play(Activity.Doze, 0);
+                return;
+            }
+
+            // susto: mouse passou rápido bem perto
+            if (d.ReactToMouse && _time >= _nextStartle && CursorSpeed > StartleSpeed && CursorDistance < StartleDistance
+                && Interruptible && Activity != Activity.Startle && Activity != Activity.Doze)
+            {
+                _nextStartle = _time + 120;
+                Play(Activity.Startle);
+            }
         }
 
         // Escolha aleatória (imprevisível, sem repetir a última)
