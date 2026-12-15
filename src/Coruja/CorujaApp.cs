@@ -26,6 +26,8 @@ namespace Coruja
         private int _fps;
         private DateTime? _deadline;
         private double? _walkX;
+        private readonly IdleTracker _idle = new();
+        private Point? _lastCursor;
 
         public Settings Settings { get; } = new();
         public Animator Animator { get; }
@@ -274,9 +276,31 @@ namespace Coruja
             // minimizada ou com a sessão bloqueada não há o que desenhar
             if (!_window.IsVisible || _window.WindowState == WindowState.Minimized) return;
             Animator.MouseLook = _canvas.LookAtCursor();
+            UpdateUserInputs(dt);
             Animator.Update(dt);
             _canvas.InvalidateVisual();
             if (Animator.DesiredFps != _fps) SetFps(Animator.DesiredFps);
+        }
+
+        /// <summary>Passa ao animador o tempo sem atividade e a distância e velocidade do mouse.</summary>
+        private void UpdateUserInputs(double dt)
+        {
+            Animator.UserIdleSeconds = _idle.Update(KeepAwake.LastInputTick(), Keeper.LastPingTick, KeepAwake.NowTick());
+
+            if (_canvas.ScreenGeometry() is not { } geo || dt <= 0) return;
+            var p = System.Windows.Forms.Cursor.Position;
+            var cursor = new Point(p.X, p.Y);
+            double Dist(Point a) => Math.Sqrt(Math.Pow(a.X - geo.Center.X, 2) + Math.Pow(a.Y - geo.Center.Y, 2)) / geo.SizePx;
+            double distance = Dist(cursor);
+            double speed = 0;
+            if (_lastCursor is { } last)
+            {
+                distance = Math.Min(distance, Dist(last));   // passou rápido: confere os dois pontos
+                speed = Math.Sqrt(Math.Pow(cursor.X - last.X, 2) + Math.Pow(cursor.Y - last.Y, 2)) / geo.SizePx / dt;
+            }
+            _lastCursor = cursor;
+            Animator.CursorDistance = distance;
+            Animator.CursorSpeed = speed;
         }
 
         public void ApplyAnimationSettings()

@@ -25,6 +25,29 @@ namespace Coruja
         [DllImport("user32.dll", SetLastError = true)]
         private static extern uint SendInput(uint count, Input[] inputs, int size);
 
+        [DllImport("user32.dll")]
+        private static extern bool GetLastInputInfo(ref LastInputInfo info);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct LastInputInfo
+        {
+            public uint Size;
+            public uint Time;
+        }
+
+        /// <summary>Momento (relógio do Windows, em ms) da última tecla ou movimento do mouse.</summary>
+        public static uint LastInputTick()
+        {
+            var info = new LastInputInfo { Size = (uint)Marshal.SizeOf<LastInputInfo>() };
+            return GetLastInputInfo(ref info) ? info.Time : NowTick();
+        }
+
+        /// <summary>Agora, no mesmo relógio do LastInputTick.</summary>
+        public static uint NowTick() => unchecked((uint)Environment.TickCount);
+
+        /// <summary>Quando a coruja apertou F15 pela última vez (0 = nunca).</summary>
+        public uint LastPingTick { get; private set; }
+
         [StructLayout(LayoutKind.Sequential)]
         private struct Input
         {
@@ -88,6 +111,7 @@ namespace Coruja
 
         private void Ping()
         {
+            LastPingTick = NowTick();
             SetThreadExecutionState(EsContinuous | EsSystemRequired | EsDisplayRequired);
             var inputs = new[]
             {
