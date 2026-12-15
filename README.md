@@ -73,6 +73,22 @@ Ela percebe o que você faz e reage. Cada uma pode ser desligada no painel:
 A tecla que ela aperta para manter o computador acordado não conta como atividade sua, então ela
 percebe quando você saiu de verdade.
 
+### Companheira de trabalho (orelha esquerda)
+
+![Foco com faixa, levanta!, alongando, comemorando e os presentes: laço, cachecol, óculos e coroa](docs/companheira.png)
+
+- **Levantar e alongar**: a cada 50 minutos de atividade (ou 30, 45, 60), ela pula com setinhas para
+  cima pedindo que você se levante e depois faz um alongamento exagerado para você imitar. Clique nela
+  para dizer "fiz!". Se você sair por 5 minutos ou mais, a contagem zera.
+- **Foco (pomodoro)**: "Começar foco (25 min)" no painel ou no menu. Ela põe uma faixa na testa e fica
+  quietinha, sem animações sorteadas, passeios ou lembretes. No fim, comemora e descansa 5 minutos
+  no ninho. A dica do mouse mostra quanto falta.
+- **Humor do dia**: a cada dia ela acorda **animada**, **preguiçosa** ou **curiosa**, e isso muda o
+  ritmo e o tipo das animações. O humor aparece no painel.
+- **Amizade e presentes**: cafuné, carinho, cócegas, beber água junto, recebê-la de volta e terminar
+  um foco somam pontos. Com 10, 30, 60 e 100 pontos ela ganha **laço**, **cachecol**, **óculos** e
+  **coroa**, comemora e já veste. No painel você escolhe qual ela usa.
+
 ### Leve
 
 Parada, usa de 8 a 12 quadros por segundo; 30 só durante uma animação. Com as animações
