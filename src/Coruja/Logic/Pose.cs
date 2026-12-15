@@ -34,7 +34,7 @@ namespace Coruja.Logic
         public static Pose Asleep => new() { Lid = 1 };
     }
 
-    public enum ParticleKind { Heart, Zzz, Note, Sparkle, Steam, Crumb, Confetti, Exclaim, Drop }
+    public enum ParticleKind { Heart, Zzz, Note, Sparkle, Steam, Crumb, Confetti, Exclaim, Drop, Arrow }
 
     /// <summary>Pequenos efeitos que sobem e somem.</summary>
     public sealed class Particle

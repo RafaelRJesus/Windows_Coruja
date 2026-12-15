@@ -16,6 +16,8 @@ namespace Coruja.Logic
         Startle, HeadPat, Tickle, Dizzy,          // reações a você
         Doze, WelcomeBack,                        // você saiu / voltou
         Water, Drink,                             // lembrete de água
+        Stretch,                                  // levantar e alongar
+        Celebrate,                                // fim do foco ou presente novo
     }
 
     /// <summary>Animação de horário: toca uma vez por dia, num minuto sorteado dentro da janela.</summary>
@@ -55,6 +57,12 @@ namespace Coruja.Logic
         public List<Particle> Particles { get; } = new();
         public Activity Activity { get; private set; } = Activity.Sleeping;
         public double DizzyStars { get; private set; }   // estrelinhas girando (0..1)
+        public Mood Mood { get; private set; }
+        public Accessory Wearing => (Accessory)_settings.Data.Accessory;
+        public Accessory LastGift { get; private set; }  // último presente ganho (para avisar)
+        public bool Focusing => _focusEnd != null;
+        public DateTime? FocusEnd => _focusEnd;
+        public DateTime? BreakEnd => _breakEnd;
         public double StarAngle { get; private set; }
 
         // Entrada (preenchida pelo app)
@@ -66,6 +74,17 @@ namespace Coruja.Logic
         public double CursorDistance { get; set; } = 99;   // distância do mouse até a coruja, em "corujas"
         public double CursorSpeed { get; set; }            // velocidade do mouse, em "corujas" por segundo
         public double UserIdleSeconds { get; set; }        // há quanto tempo você não mexe no computador
+        public Func<DateTime> Clock { get; set; } = () => DateTime.Now;   // relógio (trocável nos testes)
+
+        // Foco (pomodoro), alongar e amizade
+        public const double FocusMinutes = 25;
+        public const double BreakMinutes = 5;
+        public const double StretchResetSeconds = 5 * 60;   // saiu por 5 min: já descansou, zera o alongar
+        private DateTime? _focusEnd;
+        private DateTime? _breakEnd;
+        private double _stretchActive;
+        private double _nextFriend;
+        private bool _pendingCelebrate;
 
         // Reações (ajustáveis depois dos testes)
         public const double StartleSpeed = 18;      // corujas por segundo
@@ -103,6 +122,7 @@ namespace Coruja.Logic
         {
             _settings = settings;
             _evening = settings.IsEvening(DateTime.Now);
+            RefreshMood(DateTime.Now);
         }
 
         /// <summary>Quadros por segundo de que precisa agora. Parada = poucos quadros (leve).</summary>
@@ -154,15 +174,75 @@ namespace Coruja.Logic
 
         public void Pet()
         {
-            if (Awake) Play(Activity.Petted);
-            else SpawnHeart();   // dormindo: só um coraçãozinho, sem acordar
+            if (Awake)
+            {
+                Play(Activity.Petted);
+                AddFriendship(1);
+            }
+            else
+            {
+                SpawnHeart();   // dormindo: só um coraçãozinho, sem acordar
+            }
+        }
+
+        // Foco (pomodoro)
+
+        /// <summary>Começa um foco: faixa na testa e nada de animações sorteadas, passeios ou lembretes.</summary>
+        public void StartFocus(double minutes = FocusMinutes)
+        {
+            _focusEnd = Clock().AddMinutes(minutes);
+            _breakEnd = null;
+            if (Interruptible && Activity != Activity.Idle && Activity != Activity.Doze) Finish();
+        }
+
+        public void StopFocus()
+        {
+            _focusEnd = null;
+            _breakEnd = null;
+        }
+
+        // Amizade
+
+        /// <summary>
+        /// Soma pontos de amizade (no máximo uma vez a cada 20 s, para não virar "farm" de cliques).
+        /// Ao passar de 10, 30, 60 e 100 pontos ela ganha um presente, veste e comemora.
+        /// </summary>
+        public void AddFriendship(int points, bool always = false)
+        {
+            if (!always && _time < _nextFriend) return;
+            _nextFriend = _time + 20;
+            var d = _settings.Data;
+            int before = d.Friendship;
+            d.Friendship += points;
+            var gift = Companion.NewGift(before, d.Friendship);
+            if (gift != Accessory.None)
+            {
+                d.Accessory = (int)gift;
+                LastGift = gift;
+                if (Activity == Activity.Idle) Play(Activity.Celebrate);
+                else _pendingCelebrate = true;   // comemora quando terminar o que está fazendo
+            }
+            _settings.Save();
+        }
+
+        /// <summary>Clique durante o lembrete de alongar: "fiz!". Devolve true se o clique foi usado.</summary>
+        public bool StretchClick()
+        {
+            if (Activity != Activity.Stretch || !_fired.Add("fiz")) return false;
+            SpawnHeart();
+            AddFriendship(1, always: true);
+            return true;
         }
 
         /// <summary>Cafuné: clique entre as orelhas.</summary>
         public void HeadPat()
         {
             if (!Awake) SpawnHeart();
-            else if (Interruptible) Play(Activity.HeadPat);
+            else if (Interruptible)
+            {
+                Play(Activity.HeadPat);
+                AddFriendship(1);
+            }
         }
 
         /// <summary>Clique no corpo ou na barriga. Muitos cliques seguidos deixam a coruja tonta.</summary>
@@ -195,6 +275,7 @@ namespace Coruja.Logic
                 _bellyTurns.Clear();
                 _nextTickle = _time + 10;
                 Play(Activity.Tickle);
+                AddFriendship(1);
             }
         }
 
@@ -209,6 +290,7 @@ namespace Coruja.Logic
         {
             if (Activity != Activity.Water) return false;
             Play(Activity.Drink);
+            AddFriendship(2, always: true);
             return true;
         }
 
@@ -249,6 +331,8 @@ namespace Coruja.Logic
                 Activity.WelcomeBack => 2.2,
                 Activity.Water => 20,
                 Activity.Drink => 2.6,
+                Activity.Stretch => 9,
+                Activity.Celebrate => 3,
                 _ => 0,
             };
             if (a == Activity.Walking)
@@ -274,10 +358,28 @@ namespace Coruja.Logic
 
         private void Finish()
         {
+            if (Awake && _pendingCelebrate)
+            {
+                _pendingCelebrate = false;
+                Play(Activity.Celebrate);
+                return;
+            }
+            // pausa do foco: descansa no ninho até o fim da pausa
+            var now = Clock();
+            if (Awake && _breakEnd is { } b && now < b && Activity != Activity.Nest)
+            {
+                Play(Activity.Nest, (b - now).TotalSeconds);
+                return;
+            }
             if (Awake)
             {
                 Activity = Activity.Idle;
-                _nextRandom = _time + Range(20, 90);
+                _nextRandom = _time + Mood switch
+                {
+                    Mood.Animada => Range(12, 45),
+                    Mood.Preguicosa => Range(40, 120),
+                    _ => Range(20, 70),
+                };
             }
             else
             {
@@ -294,12 +396,12 @@ namespace Coruja.Logic
             _time += dt;
             CheckClock();
             CheckInteractions(dt);
-            if (Awake && Activity == Activity.Idle && _time >= _nextRandom) PickRandom();
+            if (Awake && Activity == Activity.Idle && _time >= _nextRandom && !Focusing) PickRandom();
 
             var current = Activity;
             double t = _time - _started;
             double p = _duration > 0 ? Clamp01(t / _duration) : 0;
-            double baseLid = _evening ? 0.3 : 0;
+            double baseLid = (_evening ? 0.3 : 0) + (Mood == Mood.Preguicosa ? 0.12 : 0);
 
             var pose = new Pose { Lid = Awake ? baseLid : 1, Look = Awake ? MouseLook : Vec.Zero };
             double offX = 0, offY = 0, tilt = 0;
@@ -507,7 +609,11 @@ namespace Coruja.Logic
                     offY = -0.02;
                     squash = 1 + 0.02 * Math.Sin(_time * 1.2);
                     if (Every(3)) Spawn(ParticleKind.Zzz, 0.68, 0.80, 0.05, 0.08, 2.4, 0.07);
-                    if (_dozeFromAway ? UserIdleSeconds < 2 : p >= 1) Play(Activity.WelcomeBack);
+                    if (_dozeFromAway ? UserIdleSeconds < 2 : p >= 1)
+                    {
+                        Play(Activity.WelcomeBack);
+                        if (_dozeFromAway) AddFriendship(1, always: true);   // ela gosta que você voltou
+                    }
                     break;
 
                 case Activity.WelcomeBack:   // você voltou: acorda assustada e comemora
@@ -527,6 +633,41 @@ namespace Coruja.Logic
                     if (Every(1.2)) Spawn(ParticleKind.Drop, 0.18, 0.50, 0, 0.10, 1.0, 0.05);
                     // ignorou: pergunta de novo em 15 minutos
                     if (p >= 1) _activeSeconds = Math.Max(0, Math.Max(5, _settings.Data.WaterMinutes) * 60 - 15 * 60);
+                    break;
+
+                case Activity.Stretch:   // levantar e alongar
+                    if (p < 0.3)
+                    {
+                        // primeiro chama: pula olhando para você, com setinhas para cima ("levanta!")
+                        offY = 0.06 * Math.Abs(Math.Sin(p / 0.3 * 3 * Math.PI));
+                        pose.Look = new Vec(0, 0.5);
+                        pose.Wide = 0.3;
+                        if (Every(0.35)) Spawn(ParticleKind.Arrow, Range(0.25, 0.75), 0.95, 0, 0.3, 0.9, 0.12);
+                    }
+                    else
+                    {
+                        // depois alonga: asas para cima, estica o corpo e balança de um lado para o outro
+                        double k = Smooth(0.3, 0.4, p) * (1 - Smooth(0.92, 1, p));
+                        pose.Wing = k;
+                        squash += 0.14 * k;
+                        tilt = 10 * k * Math.Sin((p - 0.3) / 0.7 * 4 * Math.PI);
+                        pose.Lid = Math.Max(baseLid, 0.6 * k);
+                        pose.BeakOpen = 0.4 * Bump(p, 0.35, 0.55);
+                        if (p > 0.92) pose.Happy = true;
+                    }
+                    break;
+
+                case Activity.Celebrate:   // fim do foco ou presente novo
+                    pose.Happy = true;
+                    offY = 0.07 * Math.Abs(Math.Sin(p * 3 * Math.PI));
+                    pose.Wing = 0.6 * Math.Abs(Math.Sin(p * 3 * Math.PI));
+                    if (Every(0.1) && p < 0.7) SpawnConfetti();
+                    if (Once("s", p > 0.2))
+                    {
+                        SpawnSparkle();
+                        SpawnSparkle();
+                        SpawnHeart();
+                    }
                     break;
 
                 case Activity.Drink:     // bebe junto
@@ -573,12 +714,34 @@ namespace Coruja.Logic
 
         private void CheckInteractions(double dt)
         {
+            var now = Clock();
+            // foco terminou: comemora, ganha amizade e começa a pausa
+            if (_focusEnd is { } fe && now >= fe)
+            {
+                _focusEnd = null;
+                _breakEnd = now.AddMinutes(BreakMinutes);
+                AddFriendship(3, always: true);
+                if (Awake) Play(Activity.Celebrate);
+                return;
+            }
+            if (_breakEnd is { } be && now >= be) _breakEnd = null;
+
             if (!Awake) return;
             var d = _settings.Data;
 
+            // levantar e alongar: conta o tempo de atividade; se você saiu por 5 min, já descansou
+            if (UserIdleSeconds >= StretchResetSeconds) _stretchActive = 0;
+            else if (UserIdleSeconds < 60) _stretchActive += dt;
+            if (d.StretchOn && !Focusing && Activity == Activity.Idle && _stretchActive >= Math.Max(5, d.StretchMinutes) * 60)
+            {
+                _stretchActive = 0;
+                Play(Activity.Stretch);
+                return;
+            }
+
             // lembrete de água: conta só o tempo em que você está mexendo no computador
             if (UserIdleSeconds < 60) _activeSeconds += dt;
-            if (d.WaterOn && Activity == Activity.Idle && _activeSeconds >= Math.Max(5, d.WaterMinutes) * 60)
+            if (d.WaterOn && !Focusing && Activity == Activity.Idle && _activeSeconds >= Math.Max(5, d.WaterMinutes) * 60)
             {
                 _activeSeconds = 0;
                 Play(Activity.Water);
@@ -613,12 +776,19 @@ namespace Coruja.Logic
                 Play(Activity.Puppy);
                 return;
             }
+            // o humor do dia muda o peso de cada animação
+            var (energy, lazy, curious) = Mood switch
+            {
+                Mood.Animada => (2.0, 0.6, 1.0),
+                Mood.Preguicosa => (0.6, 3.0, 0.8),
+                _ => (1.0, 1.0, 2.5),
+            };
             var options = new List<(Activity A, double W)>
             {
-                (Activity.LookAround, 3), (Activity.Hoot, 2), (Activity.Flap, 2), (Activity.Hop, 1.5),
-                (Activity.Nest, 1), (Activity.Yawn, _evening ? 2 : 0.3),
+                (Activity.LookAround, 3 * curious), (Activity.Hoot, 2 * energy), (Activity.Flap, 2 * energy),
+                (Activity.Hop, 1.5 * energy), (Activity.Nest, 1 * lazy), (Activity.Yawn, (_evening ? 2 : 0.3) * lazy),
             };
-            if (d.WalkingOn && CanWalk != null && CanWalk()) options.Add((Activity.Walking, 2.5));
+            if (d.WalkingOn && CanWalk != null && CanWalk()) options.Add((Activity.Walking, 2.5 * Math.Max(energy, curious) / lazy));
             options.RemoveAll(o => o.A == _lastRandom);
 
             double roll = Rng.NextDouble() * options.Sum(o => o.W);
@@ -646,6 +816,7 @@ namespace Coruja.Logic
             if (now.Date != _scheduleDay)
             {
                 _scheduleDay = now.Date;
+                RefreshMood(now);
                 _today = Schedule
                     .Where(s => s.Weekday == null || s.Weekday == now.DayOfWeek)
                     .Select(s => s with { FireAt = Rng.Next(s.Start, Math.Max(s.Start, s.End - 10) + 1) })
@@ -661,7 +832,7 @@ namespace Coruja.Logic
                     Play(ev ? Activity.Dusk : Activity.Sunrise);
             }
 
-            if (!(d.ScheduleOn && Awake && Activity == Activity.Idle)) return;
+            if (!(d.ScheduleOn && Awake && Activity == Activity.Idle && !Focusing)) return;
             int m = Settings.MinutesNow(now);
             foreach (var item in _today)
             {
@@ -672,6 +843,20 @@ namespace Coruja.Logic
                     return;
                 }
             }
+        }
+
+        /// <summary>Sorteia o humor uma vez por dia (fica salvo, então não muda ao reabrir o app).</summary>
+        private void RefreshMood(DateTime now)
+        {
+            var d = _settings.Data;
+            string day = now.ToString("yyyy-MM-dd");
+            if (d.MoodDay != day)
+            {
+                d.Mood = Rng.Next(3);
+                d.MoodDay = day;
+                _settings.Save();
+            }
+            Mood = (Mood)Math.Clamp(d.Mood, 0, 2);
         }
 
         // Tempo
