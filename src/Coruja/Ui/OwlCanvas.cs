@@ -64,6 +64,17 @@ namespace Coruja.Ui
 
         public Rect RightEarRect => OwlArt.RightEarArea(OwlRect);
         public Rect LeftEarRect => OwlArt.LeftEarArea(OwlRect);
+        public Rect HeadRect => OwlArt.HeadArea(OwlRect);
+
+        /// <summary>Centro da coruja e o tamanho dela, em pixels da tela (para medir o mouse).</summary>
+        public (Point Center, double SizePx)? ScreenGeometry()
+        {
+            if (PresentationSource.FromVisual(this) == null) return null;
+            var r = OwlRect;
+            var center = PointToScreen(new Point(r.X + r.Width / 2, r.Y + r.Height / 2));
+            var corner = PointToScreen(new Point(r.X + r.Width, r.Y + r.Height / 2));
+            return (center, Math.Max(1, corner.X - center.X) * 2);
+        }
 
         /// <summary>Direção do olhar para o mouse (-1..1, y para cima).</summary>
         public Vec LookAtCursor()
@@ -112,6 +123,7 @@ namespace Coruja.Ui
             // ninho na frente e partículas por cima
             EffectsArt.DrawNest(dc, baseGeo, a.Nest);
             foreach (var pt in a.Particles) EffectsArt.DrawParticle(dc, pt, baseGeo, ppd);
+            EffectsArt.DrawDizzyStars(dc, new Geo(r), a.DizzyStars, a.StarAngle);
         }
 
         // Mouse
@@ -131,6 +143,10 @@ namespace Coruja.Ui
             if (_down is not { } down || e.LeftButton != MouseButtonState.Pressed)
             {
                 UpdateCursor(pos);
+                // mouse passando sobre a barriga: vai e volta = cócegas
+                var belly = OwlArt.BellyArea(OwlRect);
+                if (belly.Contains(pos)) _animator.BellyHover((pos.X - belly.X) / belly.Width);
+                else _animator.BellyLeave();
                 return;
             }
             var screen = PointToScreen(pos);
@@ -163,21 +179,36 @@ namespace Coruja.Ui
                 return;
             }
             var r = OwlRect;
-            if (RightEarRect.Contains(down)) RightEar?.Invoke();
+            // pedindo água: qualquer clique nela faz beber junto
+            if (r.Contains(down) && _animator.WaterClick())
+            {
+                InvalidateVisual();
+                return;
+            }
+            if (HeadRect.Contains(down)) _animator.HeadPat();
+            else if (RightEarRect.Contains(down)) RightEar?.Invoke();
             else if (LeftEarRect.Contains(down)) LeftEar?.Invoke();
             else if (OwlArt.EyeAreas(r).Any(eye => eye.Contains(down))) Toggled?.Invoke();
             else if (OwlArt.BellyArea(r).Contains(down))
             {
-                _animator.Pet();
-                InvalidateVisual();
+                if (!_animator.RegisterClick()) _animator.Pet();   // 5 cliques seguidos: tontura
             }
+            else if (r.Contains(down)) _animator.RegisterClick();
+            InvalidateVisual();
         }
 
-        /// <summary>Mãozinha sobre os olhos e as orelhas.</summary>
+        protected override void OnMouseLeave(MouseEventArgs e)
+        {
+            _animator.BellyLeave();
+            base.OnMouseLeave(e);
+        }
+
+        /// <summary>Mãozinha sobre os olhos, as orelhas e a cabeça.</summary>
         private void UpdateCursor(Point pos)
         {
             var r = OwlRect;
-            bool hot = RightEarRect.Contains(pos) || LeftEarRect.Contains(pos) || OwlArt.EyeAreas(r).Any(eye => eye.Contains(pos));
+            bool hot = HeadRect.Contains(pos) || RightEarRect.Contains(pos) || LeftEarRect.Contains(pos)
+                       || OwlArt.EyeAreas(r).Any(eye => eye.Contains(pos));
             Cursor = hot ? Cursors.Hand : Cursors.Arrow;
         }
     }
