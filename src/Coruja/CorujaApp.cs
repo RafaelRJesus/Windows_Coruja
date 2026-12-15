@@ -21,6 +21,9 @@ namespace Coruja
         private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
         private readonly System.Windows.Forms.NotifyIcon _tray;
         private readonly MenuItem _toggleItem = new() { Header = "Acordar a coruja" };
+        private readonly MenuItem _focusItem = new() { Header = "Começar foco (25 min)" };
+        private readonly System.Windows.Forms.ToolStripMenuItem _trayFocus = new("Começar foco (25 min)");
+        private double _nextStatus;
         private readonly System.Windows.Forms.ToolStripMenuItem _trayToggle = new("Acordar a coruja");
         private double _lastFrame;
         private int _fps;
@@ -98,6 +101,8 @@ namespace Coruja
             var menu = new ContextMenu();
             _toggleItem.Click += (_, _) => Toggle();
             menu.Items.Add(_toggleItem);
+            _focusItem.Click += (_, _) => ToggleFocus();
+            menu.Items.Add(_focusItem);
             menu.Items.Add(Item("Quando dormir…", () => ShowPanel(_sleepPanel, _canvas.RightEarRect)));
             menu.Items.Add(Item("Animações…", () => ShowPanel(_animationPanel, _canvas.LeftEarRect)));
             var onTop = new MenuItem { Header = "Sempre na frente", IsCheckable = true, IsChecked = Settings.Data.AlwaysOnTop };
@@ -120,6 +125,8 @@ namespace Coruja
             var menu = new System.Windows.Forms.ContextMenuStrip();
             _trayToggle.Click += (_, _) => Toggle();
             menu.Items.Add(_trayToggle);
+            _trayFocus.Click += (_, _) => ToggleFocus();
+            menu.Items.Add(_trayFocus);
             menu.Items.Add("Quando dormir…", null, (_, _) => ShowPanel(_sleepPanel, _canvas.RightEarRect));
             menu.Items.Add("Animações…", null, (_, _) => ShowPanel(_animationPanel, _canvas.LeftEarRect));
             menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
@@ -280,6 +287,12 @@ namespace Coruja
             Animator.Update(dt);
             _canvas.InvalidateVisual();
             if (Animator.DesiredFps != _fps) SetFps(Animator.DesiredFps);
+            // no foco e na pausa, atualiza a contagem na dica uma vez por segundo
+            if (now >= _nextStatus)
+            {
+                _nextStatus = now + 1;
+                if (Animator.Focusing || Animator.BreakEnd != null || _focusItem.Header as string != FocusMenuText) UpdateStatus();
+            }
         }
 
         /// <summary>Passa ao animador o tempo sem atividade e a distância e velocidade do mouse.</summary>
@@ -301,6 +314,24 @@ namespace Coruja
             _lastCursor = cursor;
             Animator.CursorDistance = distance;
             Animator.CursorSpeed = speed;
+        }
+
+        private string FocusMenuText => Animator.Focusing ? "Parar o foco" : "Começar foco (25 min)";
+
+        /// <summary>Começa ou para o foco (pomodoro). Começar também acorda a coruja.</summary>
+        public void ToggleFocus()
+        {
+            if (Animator.Focusing)
+            {
+                Animator.StopFocus();
+            }
+            else
+            {
+                if (!Settings.Data.AnimationsOn) return;   // o foco usa o relógio das animações
+                if (!Keeper.Active) Wake();
+                Animator.StartFocus();
+            }
+            UpdateStatus();
         }
 
         public void ApplyAnimationSettings()
@@ -386,6 +417,8 @@ namespace Coruja
         {
             get
             {
+                if (Animator.FocusEnd is { } fe) return $"Foco: {Settings.FormatRemaining(fe - DateTime.Now)}";
+                if (Animator.BreakEnd is { } be) return $"Pausa: {Settings.FormatRemaining(be - DateTime.Now)}";
                 if (!Keeper.Active) return "Dormindo";
                 if (_deadline is not { } d) return "Acordada, sem limite";
                 return $"Dorme em {Settings.FormatRemaining(d - DateTime.Now)} (às {d:HH:mm})";
@@ -396,6 +429,8 @@ namespace Coruja
         {
             var text = StatusText;
             _canvas.ToolTip = text;
+            _focusItem.Header = FocusMenuText;
+            _trayFocus.Text = FocusMenuText;
             var tip = $"Coruja: {text}";
             _tray.Text = tip.Length > 63 ? tip[..63] : tip;   // o Windows aceita até 63 caracteres
         }
